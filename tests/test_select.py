@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+from custom_components.homeconnect_ws.select import OVEN_SETPOINT
 from homeassistant.components.select import (
     ATTR_OPTION,
     ATTR_OPTIONS,
@@ -14,7 +16,7 @@ from homeassistant.const import ATTR_ENTITY_ID, ATTR_FRIENDLY_NAME, STATE_UNKNOW
 from homeconnect_websocket.message import Action, Message
 
 from . import setup_config_entry
-from .const import CONFIG_ENTRIES
+from .const import CONFIG_ENTRIES, DEVICE_DESCRIPTION
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
@@ -237,3 +239,45 @@ async def test_select_program(
             },
         )
     )
+
+
+@pytest.mark.parametrize(
+    ("program_uid", "current_temperature", "expected_temperature"),
+    [(500, None, 160), (501, None, 170), (500, 185, 185), (501, 180, 180)],
+)
+async def test_select_oven_program_with_temperature(
+    hass: HomeAssistant,
+    mock_appliance: MockAppliance,
+    patch_entity_description: None,
+    monkeypatch: pytest.MonkeyPatch,
+    program_uid: int,
+    current_temperature: int | None,
+    expected_temperature: int,
+) -> None:
+    """Use each program's default only when the oven has no temperature setting."""
+    monkeypatch.setitem(mock_appliance.info, "vib", "HB876G8B6")
+    temperature = mock_appliance.options["Test.Option1"]
+    monkeypatch.setitem(mock_appliance.options, OVEN_SETPOINT, temperature)
+    monkeypatch.setitem(DEVICE_DESCRIPTION["program"][0]["options"][0], "default", "160")
+    monkeypatch.setitem(DEVICE_DESCRIPTION["program"][1]["options"][0], "default", "170")
+    if current_temperature is not None:
+        await temperature.update({"value": current_temperature})
+
+    assert await setup_config_entry(hass, CONFIG_ENTRIES[0])
+    await hass.services.async_call(
+        SELECT_DOMAIN,
+        SERVICE_SELECT_OPTION,
+        {
+            ATTR_ENTITY_ID: "select.fake_brand_homeappliance_selectedprogram",
+            ATTR_OPTION: f"test_program_program{program_uid - 499}",
+        },
+        blocking=True,
+    )
+
+    sent = mock_appliance.session.send_sync.await_args.args[0]
+    assert sent.resource == "/ro/selectedProgram"
+    assert sent.data["program"] == program_uid
+    assert {item["uid"]: item["value"] for item in sent.data["options"]} == {
+        401: expected_temperature,
+        402: None,
+    }

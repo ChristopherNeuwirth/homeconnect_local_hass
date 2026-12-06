@@ -59,6 +59,9 @@ class HomeConnectCoordinator(DataUpdateCoordinator):
             iv64=config_entry.data.get(CONF_AES_IV, None),
             connection_callback=self._connection_state_callback,
         )
+        self.program_descriptions = {
+            program["uid"]: program for program in description.get("program", [])
+        }
         self.disconnect_time = time.time()
         if not self.appliance.info:
             msg = "Appliance has no device info"

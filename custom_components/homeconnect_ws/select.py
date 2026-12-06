@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from homeassistant.components.select import SelectEntity
-from homeconnect_websocket.entities import Execution
+from homeconnect_websocket.entities import Access, Execution
 
 from .entity import HCEntity
 from .helpers import create_entities, error_decorator
@@ -13,11 +13,12 @@ from .helpers import create_entities, error_decorator
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
-    from homeconnect_websocket.entities import SelectedProgram
+    from homeconnect_websocket.entities import Option, Program, SelectedProgram
 
     from . import HCConfigEntry, HCData
     from .entity_descriptions.descriptions_definitions import HCSelectEntityDescription
 PARALLEL_UPDATES = 0
+OVEN_SETPOINT = "Cooking.Oven.Option.SetpointTemperature"
 
 
 async def async_setup_entry(
@@ -110,6 +111,32 @@ class HCProgram(HCSelect):
     async def async_select_option(self, option: str) -> None:
         selected_program = self._runtime_data.appliance.programs[self._rev_programs[option]]
         if selected_program.execution in (Execution.SELECT_ONLY, Execution.SELECT_AND_START):
-            await selected_program.select()
+            await selected_program.select(self._missing_oven_setpoint(selected_program))
         elif selected_program.execution == Execution.START_ONLY:
             await selected_program.start()
+
+    def _missing_oven_setpoint(self, program: Program) -> dict[int, int] | None:
+        """Use the program default when this oven would otherwise receive a null setpoint."""
+        appliance = self._runtime_data.appliance
+        if appliance.info.get("vib") != "HB876G8B6":
+            return None
+
+        temperature: Option | None = appliance.options.get(OVEN_SETPOINT)
+        if (
+            temperature is None
+            or temperature.access != Access.READ_WRITE
+            or temperature.value_shadow is not None
+        ):
+            return None
+
+        description = self._runtime_data.coordinator.program_descriptions.get(program.uid)
+        if description is None:
+            return None
+
+        for option in description.get("options", []):
+            if option["refUID"] == temperature.uid and "default" in option:
+                try:
+                    return {temperature.uid: int(option["default"])}
+                except (TypeError, ValueError):
+                    return None
+        return None
