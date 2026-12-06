@@ -139,7 +139,11 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
 
         if appliance.selected_program:
             try:
-                await appliance.selected_program.start(options)
+                coordinator = config_entry.runtime_data.coordinator
+                await appliance.selected_program.start(
+                    coordinator.program_options(appliance.selected_program, options),
+                    override_options=coordinator.uses_oven_program_options,
+                )
             except CodeResponsError as exc:
                 _raise_start_error(exc)
         else:

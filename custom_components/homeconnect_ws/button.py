@@ -56,4 +56,9 @@ class HCStartButton(HCEntity, ButtonEntity):
 
     @error_decorator
     async def async_press(self) -> None:
-        await self._runtime_data.appliance.selected_program.start()
+        program = self._runtime_data.appliance.selected_program
+        coordinator = self._runtime_data.coordinator
+        await program.start(
+            coordinator.program_options(program),
+            override_options=coordinator.uses_oven_program_options,
+        )
