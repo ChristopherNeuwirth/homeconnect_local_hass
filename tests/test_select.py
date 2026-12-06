@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from custom_components.homeconnect_ws.select import OVEN_SETPOINT
+from custom_components.homeconnect_ws.coordinator import MEAT_PROBE_SETPOINT, OVEN_SETPOINT
 from homeassistant.components.select import (
     ATTR_OPTION,
     ATTR_OPTIONS,
@@ -257,7 +257,10 @@ async def test_select_oven_program_with_temperature(
     """Use each program's default only when the oven has no temperature setting."""
     monkeypatch.setitem(mock_appliance.info, "vib", "HB876G8B6")
     temperature = mock_appliance.options["Test.Option1"]
-    monkeypatch.setitem(mock_appliance.options, OVEN_SETPOINT, temperature)
+    monkeypatch.setattr(temperature, "_name", OVEN_SETPOINT)
+    probe_setpoint = mock_appliance.options["Test.Option2"]
+    monkeypatch.setattr(probe_setpoint, "_name", MEAT_PROBE_SETPOINT)
+    await probe_setpoint.update({"value": 60})
     monkeypatch.setitem(DEVICE_DESCRIPTION["program"][0]["options"][0], "default", "160")
     monkeypatch.setitem(DEVICE_DESCRIPTION["program"][1]["options"][0], "default", "170")
     if current_temperature is not None:
@@ -279,5 +282,4 @@ async def test_select_oven_program_with_temperature(
     assert sent.data["program"] == program_uid
     assert {item["uid"]: item["value"] for item in sent.data["options"]} == {
         401: expected_temperature,
-        402: None,
     }

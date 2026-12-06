@@ -23,6 +23,8 @@ from homeassistant.const import (
 )
 from homeconnect_websocket.entities import Execution
 
+from custom_components.homeconnect_ws.coordinator import OVEN_MODEL
+
 from .descriptions_definitions import (
     EntityDescriptions,
     HCBinarySensorEntityDescription,
@@ -59,6 +61,10 @@ def generate_start_button(appliance: HomeAppliance) -> EntityDescriptions:
         return HCButtonEntityDescription(
             key="button_start_program",
             entity="BSH.Common.Root.ActiveProgram",
+            entities=["BSH.Common.Root.SelectedProgram"]
+            if appliance.info.get("vib") == OVEN_MODEL
+            and "BSH.Common.Root.SelectedProgram" in appliance.entities
+            else None,
         )
     return None
 

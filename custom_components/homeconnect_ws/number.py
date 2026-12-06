@@ -5,7 +5,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from homeassistant.components.number import DEFAULT_MAX_VALUE, DEFAULT_MIN_VALUE, NumberEntity
+from homeassistant.exceptions import ServiceValidationError
 
+from .coordinator import OVEN_SETPOINT
 from .entity import HCEntity
 from .helpers import create_entities, error_decorator
 
@@ -70,4 +72,27 @@ class HCNumber(HCEntity, NumberEntity):
 
     @error_decorator
     async def async_set_native_value(self, value: float) -> None:
+        coordinator = self._runtime_data.coordinator
+        appliance = self._runtime_data.appliance
+        operation = appliance.status.get("BSH.Common.Status.OperationState")
+        if (
+            coordinator.uses_oven_program_options
+            and self._entity.name == OVEN_SETPOINT
+            and operation is not None
+            and operation.value == "Ready"
+        ):
+            program = appliance.selected_program
+            if program is None or not any(
+                option["refUID"] == self._entity.uid
+                for option in coordinator.program_descriptions.get(program.uid, {}).get(
+                    "options", []
+                )
+            ):
+                msg = "Select an oven program that supports a temperature setpoint first"
+                raise ServiceValidationError(msg)
+
+            options = coordinator.program_options(program, {self._entity.uid: int(value)})
+            await program.select(options, override_options=True)
+            return
+
         await self._entity.set_value(int(value))

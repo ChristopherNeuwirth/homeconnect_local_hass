@@ -17,15 +17,22 @@ from homeconnect_websocket import (
     HCHandshakeError,
     HomeAppliance,
 )
+from homeconnect_websocket.entities import Access
 
 from .const import CONF_AES_IV, CONF_PSK, MAX_RECONECT_TIME
 
 if TYPE_CHECKING:
     from homeassistant.core import HomeAssistant
+    from homeconnect_websocket.entities import Program
 
     from . import HCConfigEntry
 
 _LOGGER = logging.getLogger(__name__)
+OVEN_MODEL = "HB876G8B6"
+OVEN_SETPOINT = "Cooking.Oven.Option.SetpointTemperature"
+MEAT_PROBE_SETPOINT = "Cooking.Oven.Option.MeatProbeTemperature"
+MEAT_PROBE_PLUGGED = "Cooking.Oven.Status.MeatprobePlugged"
+type ProgramOptions = dict[int, str | int | float | bool]
 
 
 class HomeConnectCoordinator(DataUpdateCoordinator):
@@ -66,6 +73,35 @@ class HomeConnectCoordinator(DataUpdateCoordinator):
         if not self.appliance.info:
             msg = "Appliance has no device info"
             raise ConfigEntryError(msg)
+
+    @property
+    def uses_oven_program_options(self) -> bool:
+        """Whether this oven needs explicit options in local program commands."""
+        return self.appliance.info.get("vib") == OVEN_MODEL
+
+    def program_options(
+        self, program: Program, overrides: ProgramOptions | None = None
+    ) -> ProgramOptions | None:
+        """Build the options accepted by this oven, leaving other appliances to the library."""
+        if not self.uses_oven_program_options:
+            return overrides
+
+        options = dict(overrides or {})
+        probe = self.appliance.status.get(MEAT_PROBE_PLUGGED)
+        probe_plugged = probe is not None and probe.value is True
+        for option in self.program_descriptions.get(program.uid, {}).get("options", []):
+            uid = option["refUID"]
+            entity = self.appliance.entities_uid[uid]
+            if entity.name == MEAT_PROBE_SETPOINT and not probe_plugged:
+                continue
+            if entity.access != Access.READ_WRITE or uid in options:
+                continue
+            value = entity.value_shadow
+            if value is None and entity.name == OVEN_SETPOINT and "default" in option:
+                value = int(option["default"])
+            if value is not None:
+                options[uid] = value
+        return options
 
     async def close(self) -> None:
         self._connecting = False
